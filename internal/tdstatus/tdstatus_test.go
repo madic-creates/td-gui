@@ -101,7 +101,8 @@ func TestHandlerUnstartsWhenTheTargetIsOpen(t *testing.T) {
 	}
 }
 
-// The id goes behind a --: without the separator td's flag parser claims a leading-dash argument as its own.
+// The id goes behind a --: without the separator td's flag parser claims a
+// leading-dash argument as its own.
 func TestHandlerUpdatesTheStatusForEveryOtherTarget(t *testing.T) {
 	td, log := stubTd(t, "printf 'UPDATED td-a1b2\\n'")
 	h, dir := testHandler(t, td)
@@ -194,16 +195,30 @@ func TestHandlerReportsTdsRefusalVerbatim(t *testing.T) {
 	}
 }
 
-// td colours its warnings, and marks a missing issue with ERROR: rather than
-// Warning:. Both prefixes are CLI display artifacts; the sentence after them
-// is td's answer and is what the user reads.
-func TestHandlerStripsTdsPrefixAndColourFromTheMessage(t *testing.T) {
-	td, _ := stubTd(t, "printf '\\033[38;5;214mERROR: issue not found: td-000000\\033[m\\n' >&2")
+// td marks a missing issue with ERROR: rather than Warning:. Both prefixes
+// are CLI display artifacts; the sentence after them is td's answer and is
+// what the user reads.
+func TestHandlerStripsTdsPrefixFromTheMessage(t *testing.T) {
+	td, _ := stubTd(t, "printf 'ERROR: issue not found: td-000000\\n' >&2")
 	h, _ := testHandler(t, td)
 
 	env := decode(t, post(t, h, body("td-000000", "open")))
 
 	if want := "issue not found: td-000000"; env.Error.Message != want {
+		t.Errorf("message = %q, want %q", env.Error.Message, want)
+	}
+}
+
+// td v0.70.0 drops colour when stderr is not a terminal, and a pipe is not
+// one. NO_COLOR is set anyway, so td's refusal reaches the browser as plain
+// text without td-gui stripping escapes of its own.
+func TestHandlerAsksTdForNoColour(t *testing.T) {
+	td, _ := stubTd(t, `printf 'ERROR: NO_COLOR=%s\n' "$NO_COLOR" >&2`)
+	h, _ := testHandler(t, td)
+
+	env := decode(t, post(t, h, body("td-a1b2", "open")))
+
+	if want := "NO_COLOR=1"; env.Error.Message != want {
 		t.Errorf("message = %q, want %q", env.Error.Message, want)
 	}
 }
