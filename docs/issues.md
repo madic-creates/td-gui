@@ -31,13 +31,15 @@ directions. They never flip to the top.
 ### Acting on a row
 
 A row whose issue td offers transitions for has **⋯** at its right edge. It
-opens the same buttons as the detail page, directly under the row, which stays
-highlighted while they are open: start,
-request review, block and so on, exactly the ones td reports for that issue
-and nothing else. Actions that ask for a reason open their form in place, and
-when td refuses, its own message stays in the panel. Once td accepts, the
-panel closes and the row moves to its new status group. Escape or **Dismiss**
-closes the panel without doing anything.
+opens a menu right there with exactly the transitions td reports for that
+issue, and the row stays highlighted while it is open. The arrow keys move
+through the menu, Enter picks, Escape or a click anywhere else closes it.
+
+Start, request review, unblock and reopen happen as soon as you pick them.
+Block, close, reject and approve ask for a reason first, and approve also for
+who reviewed it: the menu turns into that form in place, with **Cancel** to go
+back to the choices. When td refuses, its own message stays in the menu. Once
+td accepts, the menu closes and the row moves to its new status group.
 
 ### Filtering and searching
 

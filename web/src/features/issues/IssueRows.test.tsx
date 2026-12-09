@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll, afterAll, afterEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
@@ -38,21 +38,22 @@ const startable = makeIssue({
   available_transitions: ['start', 'block'], revision: 'rev-1',
 })
 
-describe('IssueRows actions', () => {
-  it("offers td's transitions for a row without leaving the list", async () => {
+describe('IssueRows actions menu', () => {
+  const toggle = (id = 'td-a1b2') => screen.getByRole('button', { name: `Actions for ${id}` })
+
+  it("lists exactly td's transitions in a menu at the toggle", async () => {
     renderRows([startable])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
+    expect(toggle()).toHaveAttribute('aria-haspopup', 'menu')
+    await userEvent.click(toggle())
 
-    const panel = screen.getByRole('dialog', { name: 'Actions for td-a1b2' })
-    expect(within(panel).getByRole('button', { name: 'Start' })).toBeInTheDocument()
-    expect(within(panel).getByRole('button', { name: 'Block' })).toBeInTheDocument()
-    // Exactly what td reported: no close, no review.
-    expect(within(panel).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: 'Request review' })).not.toBeInTheDocument()
+    const menu = screen.getByRole('menu', { name: 'Actions for td-a1b2' })
+    const items = within(menu).getAllByRole('menuitem').map(i => i.textContent)
+    expect(items).toEqual(['Start', 'Block'])
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('renders no actions button when td reported no transitions', () => {
+  it('renders no toggle when td reported no transitions', () => {
     renderRows([
       makeIssue({ id: 'td-none', available_transitions: undefined }),
       makeIssue({ id: 'td-empty', available_transitions: [] }),
@@ -61,7 +62,7 @@ describe('IssueRows actions', () => {
     expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument()
   })
 
-  it('sends the transition to td with the row revision, then closes', async () => {
+  it('fires a plain transition with the row revision, then closes', async () => {
     let ifMatch: string | null = null
     server.use(http.post('/v1/issues/td-a1b2/start', ({ request }) => {
       ifMatch = request.headers.get('If-Match')
@@ -69,15 +70,45 @@ describe('IssueRows actions', () => {
     }))
     renderRows([startable])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.click(toggle())
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Start' }))
 
     await expect.poll(() => ifMatch).toBe('"rev-1"')
-    expect(await screen.findByRole('button', { name: 'Actions for td-a1b2' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it("shows td's refusal verbatim and keeps the panel open", async () => {
+  it('turns into the reason form for an action that takes one', async () => {
+    let sent: unknown
+    server.use(http.post('/v1/issues/td-a1b2/block', async ({ request }) => {
+      sent = await request.json()
+      return HttpResponse.json({ ok: true, data: { issue: startable } })
+    }))
+    renderRows([startable])
+
+    await userEvent.click(toggle())
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Block' }))
+
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Reason')).toHaveFocus()
+    await userEvent.type(screen.getByLabelText('Reason'), 'waiting on upstream')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm block' }))
+
+    await expect.poll(() => sent).toEqual({ reason: 'waiting on upstream' })
+    await waitFor(() => expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument())
+  })
+
+  it('goes back to the choices when the form is cancelled', async () => {
+    renderRows([startable])
+
+    await userEvent.click(toggle())
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Block' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.getByRole('menuitem', { name: 'Start' })).toHaveFocus()
+  })
+
+  it("shows td's refusal verbatim and stays open", async () => {
     server.use(http.post('/v1/issues/td-a1b2/start', () =>
       HttpResponse.json({
         ok: false,
@@ -85,53 +116,73 @@ describe('IssueRows actions', () => {
       }, { status: 403 })))
     renderRows([startable])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.click(toggle())
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Start' }))
 
     expect(await screen.findByText('you implemented this issue, so you cannot approve it')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Actions for td-a1b2' })).toBeInTheDocument()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
-  it('closes on Escape and gives focus back to the button that opened it', async () => {
+  it('moves between items with the arrow keys, starting on the first', async () => {
     renderRows([startable])
-    const toggle = screen.getByRole('button', { name: 'Actions for td-a1b2' })
 
-    await userEvent.click(toggle)
-    expect(screen.getByRole('dialog')).toHaveFocus()
+    await userEvent.click(toggle())
+    expect(screen.getByRole('menuitem', { name: 'Start' })).toHaveFocus()
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Block' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Start' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(screen.getByRole('menuitem', { name: 'Block' })).toHaveFocus()
+  })
+
+  it('closes on Escape and gives focus back to the toggle', async () => {
+    renderRows([startable])
+
+    await userEvent.click(toggle())
     await userEvent.keyboard('{Escape}')
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(toggle).toHaveFocus()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(toggle()).toHaveFocus()
   })
 
-  it('keeps one panel open at a time', async () => {
+  it('closes on a click anywhere else', async () => {
+    renderRows([startable])
+
+    await userEvent.click(toggle())
+    await userEvent.click(screen.getByText('An issue td lets this session start'))
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('closes when its own toggle is clicked again', async () => {
+    renderRows([startable])
+
+    await userEvent.click(toggle())
+    await userEvent.click(toggle())
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('keeps one menu open at a time', async () => {
     const other = makeIssue({ id: 'td-c3d4', status: 'open', available_transitions: ['start'] })
     renderRows([startable, other])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-c3d4' }))
+    await userEvent.click(toggle())
+    await userEvent.click(toggle('td-c3d4'))
 
-    expect(screen.getAllByRole('dialog')).toHaveLength(1)
-    expect(screen.getByRole('dialog', { name: 'Actions for td-c3d4' })).toBeInTheDocument()
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    expect(screen.getByRole('menu', { name: 'Actions for td-c3d4' })).toBeInTheDocument()
   })
 
-  it('puts the transitions and Dismiss on one row, without repeating the id', async () => {
-    renderRows([startable])
-
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
-
-    const panel = screen.getByRole('dialog', { name: 'Actions for td-a1b2' })
-    expect(within(panel).queryByText(/Actions:/)).not.toBeInTheDocument()
-    expect(within(panel).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
-  })
-
-  it('marks the row whose panel is open', async () => {
+  it('marks the row whose menu is open', async () => {
     const other = makeIssue({
       id: 'td-c3d4', title: 'A second row nobody opened', status: 'open', available_transitions: ['start'],
     })
     renderRows([startable, other])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
+    await userEvent.click(toggle())
 
     const open = screen.getByRole('link', { name: /An issue td lets this session start/ })
     const closed = screen.getByRole('link', { name: /A second row nobody opened/ })

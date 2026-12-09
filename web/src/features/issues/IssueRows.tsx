@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import StatusTag from '../../components/StatusTag'
 import PriorityTag from '../../components/PriorityTag'
@@ -8,7 +8,7 @@ import { groupByStatus, type Sort } from './ordering'
 import { listStateFor } from './listUrl'
 import { relativeTime } from '../../lib/format'
 import { COL, ROW } from './columns'
-import RowActionsPanel from './RowActionsPanel'
+import RowActionsMenu from './RowActionsMenu'
 import { MoreIcon } from '../../components/Icon'
 import type { Issue } from '../../api/types'
 
@@ -34,7 +34,7 @@ interface Props {
  * its own drift. Same objects, same grouping, same sort, same markup.
  *
  * A row whose issue carries available_transitions gets an actions toggle at
- * its end, opening td's transitions under the row. One panel at a time: a
+ * its end, opening td's transitions as a menu there. One menu at a time: a
  * second toggle moves it rather than stacking two.
  */
 export default function IssueRows({ issues, sort, onSortChange, truncated, notice }: Props) {
@@ -44,11 +44,11 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
   const fromList = listStateFor(useLocation().search)
   const [openId, setOpenId] = useState<string | null>(null)
   const toggles = useRef(new Map<string, HTMLButtonElement>())
-  /** Closes the panel and hands focus back to the toggle that opened it. */
-  const close = (id: string) => {
-    setOpenId(null)
-    toggles.current.get(id)?.focus()
-  }
+  /** Closes the menu, handing focus back to the toggle that opened it. */
+  const close = useCallback((id: string, returnFocus = true) => {
+    setOpenId(current => (current === id ? null : current))
+    if (returnFocus) toggles.current.get(id)?.focus()
+  }, [])
   return (
     <>
       {notice && (
@@ -72,8 +72,8 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
                 <Link
                   to={`/issues/${issue.id}`}
                   state={fromList}
-                  // While its panel is open the row keeps the hover look, so
-                  // the panel below reads as belonging to it.
+                  // While its menu is open the row keeps the hover look, so
+                  // the menu reads as belonging to it.
                   data-actions-open={open || undefined}
                   className={`${ROW} hover:bg-surface-hover hover:shadow-[inset_2px_0_0_var(--color-accent)] ${open ? 'bg-surface-hover shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}
                 >
@@ -101,6 +101,7 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
                       else toggles.current.delete(issue.id)
                     }}
                     aria-label={`Actions for ${issue.id}`}
+                    aria-haspopup="menu"
                     aria-expanded={open}
                     onClick={() => (open ? close(issue.id) : setOpenId(issue.id))}
                     className={`absolute right-4 top-0 flex h-row w-6 items-center justify-center ${open ? 'text-accent' : 'text-ink-faint hover:text-ink'}`}
@@ -108,7 +109,13 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
                     <MoreIcon />
                   </button>
                 ) : null}
-                {open && <RowActionsPanel issue={issue} onClose={() => close(issue.id)} />}
+                {open && (
+                  <RowActionsMenu
+                    issue={issue}
+                    isAnchor={target => toggles.current.get(issue.id)?.contains(target) ?? false}
+                    onClose={returnFocus => close(issue.id, returnFocus)}
+                  />
+                )}
               </li>
               )
             })}
