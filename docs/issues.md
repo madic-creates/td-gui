@@ -28,6 +28,19 @@ Rows that cannot be sorted on the chosen key, for example one with an
 unrecognised priority or an unparseable timestamp, always go last, in both
 directions. They never flip to the top.
 
+### Acting on a row
+
+A row whose issue td offers transitions for has **⋯** at its right edge. It
+opens a menu right there with exactly the transitions td reports for that
+issue, and the row stays highlighted while it is open. The arrow keys move
+through the menu, Enter picks, Escape or a click anywhere else closes it.
+
+Start, request review, unblock and reopen happen as soon as you pick them.
+Block, close, reject and approve ask for a reason first, and approve also for
+who reviewed it: the menu turns into that form in place, with **Cancel** to go
+back to the choices. When td refuses, its own message stays in the menu. Once
+td accepts, the menu closes and the row moves to its new status group.
+
 ### Filtering and searching
 
 The search box passes your text to td, which matches it against the issue text.
@@ -69,14 +82,14 @@ the place of the list, word for word. Correct the query and press Enter again,
 or delete the question mark to go back to searching.
 
 The status chips still work in query mode. The query decides which issues
-match, and the chips narrow that answer afterwards, without running the query
-again.
+match, and the chips narrow that answer. Unlike the plain list, a query
+includes closed issues unless it says otherwise, the same as `td query` on the
+command line; add `status != closed` to the query, or light the chips you
+want, to leave them out.
 
-Two limits are worth knowing. A query scans at most 10000 issues, which is td's
-own default. And the results are matched against the issues the page has
-already loaded, so on a project past the 1000-issue cap a query can match an
-issue the page does not hold; the note above the list then says how many
-results are outside the loaded set rather than dropping them quietly.
+A query scans at most 10000 issues, which is td's own default, and the list
+shows at most 1000 of the matches. When td reports more, the note above the
+list says how many there are.
 
 To go back to full-text search, delete the question mark. There is no way to
 search for text that itself begins with one.
@@ -175,7 +188,9 @@ Click any row to open it. The detail page shows, from top to bottom:
   list written at the CLI comes out as a list, a fenced block as a code block.
   See [Markdown in long text](#markdown-in-long-text).
 - **The latest handoff**, split the way td stores it: done, remaining,
-  decisions and uncertain. Sections with nothing in them are left out.
+  decisions and uncertain. Sections with nothing in them are left out. When
+  the issue has been handed off more than once, **N earlier handoffs** under
+  it opens the rest, newest first, each with the session that wrote it.
 - **Dependencies**: what this issue is waiting for, with the resolved ones
   listed separately, plus a box for adding another. Below that, **Blocks**
   shows what is waiting for this issue, and for an epic, **Tasks** shows its

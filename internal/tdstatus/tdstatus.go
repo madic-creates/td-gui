@@ -7,19 +7,18 @@
 // change goes through td's own transition endpoints, as it did before this
 // package existed.
 //
-// This is the second route to leave the proxy and the only one that writes.
-// The architecture invariant it bends is the one internal/tdquery bends, with
-// the same limits: no database is opened, no `td init` is run, and td's own
+// This is the only route to leave the proxy. The architecture invariant it
+// bends has limits: no database is opened, no `td init` is run, and td's own
 // binary owns the rules and phrases the refusal. It stays restricted to the
 // jumps td serve cannot express, and it disappears the day td serve grows a
-// status or unstart endpoint (see td-2b4bc9). Nothing else should follow it
-// out of the proxy.
+// status or unstart endpoint. Nothing else should follow it out of the proxy.
 package tdstatus
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -27,10 +26,9 @@ import (
 	"time"
 )
 
-// runTimeout bounds one status change, in the spirit of tdquery's: a td that
-// hangs on a locked database must not hold the request open, because nothing
-// downstream would ever release it — the server's WriteTimeout is 0 so SSE
-// can stream.
+// runTimeout bounds one status change. A td that hangs on a locked database
+// must not hold the request open, because nothing downstream would ever
+// release it: the server's WriteTimeout is 0 so SSE can stream.
 const runTimeout = 10 * time.Second
 
 // statuses is td's set. The value reaches td's argv as the argument of
@@ -43,9 +41,6 @@ var statuses = map[string]bool{
 	"open": true, "in_progress": true, "in_review": true,
 	"blocked": true, "closed": true,
 }
-
-// ansiRe matches the SGR sequences td colours its stderr with.
-var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 // prefixRe matches the label td puts in front of a refusal — Warning: for a
 // jump it will not make, ERROR: for an issue it cannot find. Both are CLI
@@ -120,7 +115,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// td-a1b2 -> open) and refuses on stderr. Silence on both is neither, and
 	// calling it success would leave the browser showing a status the
 	// database does not have.
-	if strings.TrimSpace(ansiRe.ReplaceAllString(stdout, "")) == "" {
+	if strings.TrimSpace(stdout) == "" {
 		writeError(w, http.StatusInternalServerError, "internal",
 			"td neither confirmed nor refused the status change")
 		return
@@ -166,20 +161,29 @@ func (h *handler) run(ctx context.Context, c change) (stdout, stderr string, err
 
 // exec runs one td command to completion.
 //
-// The id goes last, behind a --, for the reason tdquery documents: without
-// the separator td's flag parser claims a leading-dash argument as its own.
+// The id goes last, behind a --: without the separator td's flag parser
+// claims a leading-dash argument as its own.
+//
+// NO_COLOR keeps td's refusal plain text. td v0.70.0 already drops colour
+// when its output is not a terminal, which a pipe never is; the variable
+// says the same thing explicitly, so td-gui strips no escapes of its own.
+//
+// TD_UPDATE_CHECK_DISABLE keeps td's "Update available" notice off stderr.
+// td prints it ahead of everything else there, and message reads the first
+// stderr line as td's refusal.
 func (h *handler) exec(ctx context.Context, args ...string) (stdout, stderr string, err error) {
 	var out, errOut strings.Builder
 	cmd := exec.CommandContext(ctx, h.td, args...)
+	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TD_UPDATE_CHECK_DISABLE=1")
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
 	err = cmd.Run()
 	return out.String(), errOut.String(), err
 }
 
-// message picks td's refusal out of stderr, decoloured and unlabelled.
+// message picks td's refusal out of stderr, unlabelled.
 func message(stderr string) string {
-	for _, line := range strings.Split(ansiRe.ReplaceAllString(stderr, ""), "\n") {
+	for _, line := range strings.Split(stderr, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

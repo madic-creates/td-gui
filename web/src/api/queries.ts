@@ -11,12 +11,12 @@ export interface IssueListParams {
   priority?: Priority[]
   search?: string
   /**
-   * A TDQ expression, run through /gui/query rather than /v1/issues.
+   * A TDQ expression, sent to td serve as `q`.
    *
-   * Mutually exclusive with `search` because one input produces one or the
-   * other, never both. `undefined` is what says the list is not in query mode
-   * — an empty string could not, since an empty TDQ is legal and matches
-   * every issue.
+   * Mutually exclusive with `search`: one input produces one or the other,
+   * and td refuses the pair. `undefined` is what says the list is not in
+   * query mode, since an empty string is still a value the url can carry.
+   * td reads an empty `q` as no filter at all.
    */
   query?: string
   limit: number
@@ -39,7 +39,10 @@ function toQueryString(params: IssueListParams): string {
   params.status?.forEach(v => q.append('status', v))
   params.type?.forEach(v => q.append('type', v))
   params.priority?.forEach(v => q.append('priority', v))
-  if (params.search) q.set('search', params.search)
+  // `q` is sent even when empty, so a query-mode list stays a query-mode
+  // request; td decides what an empty expression means.
+  if (params.query !== undefined) q.set('q', params.query)
+  else if (params.search) q.set('search', params.search)
   q.set('limit', String(params.limit))
   return q.toString()
 }
@@ -54,9 +57,10 @@ export function useIssues(params: IssueListParams) {
 export function useIssue(id: string) {
   return useQuery({
     queryKey: issueKeys.detail(id),
-    // Review history always rides along: expanding it then needs no second
-    // request, no extra loading state, and no second cache entry per issue.
-    queryFn: () => apiGet<IssueDetail>(`/v1/issues/${encodeId(id)}?with=reviews`),
+    // Review and handoff history always ride along: expanding either then
+    // needs no second request, no extra loading state, and no second cache
+    // entry per issue. td rejects an unknown `with` token, so only these two.
+    queryFn: () => apiGet<IssueDetail>(`/v1/issues/${encodeId(id)}?with=reviews,handoffs`),
     enabled: id !== '',
   })
 }
@@ -68,35 +72,6 @@ export function useLabels() {
   return useQuery({
     queryKey: labelKeys.all,
     queryFn: () => apiGet<LabelsResponse>('/v1/labels'),
-  })
-}
-
-export interface QueryIdsResponse {
-  ids: string[]
-}
-
-export const queryKeys = {
-  ids: (query: string) => ['tdq', query] as const,
-}
-
-/**
- * Runs one ad-hoc TDQ expression and returns the ids it matched.
- *
- * Not a /v1 call. td serve v0.57.0 has no query route at all — it ignores an
- * unknown `q`/`query`/`tdq` parameter and returns the unfiltered list — so
- * td-gui runs `td query` itself and answers under its own /gui/ prefix. See
- * internal/tdquery.
- *
- * Ids, not issues: `td query -o json` is a lossy subset of the API's issue
- * shape (omitempty fields, "" where the API sends null, nanosecond
- * timestamps, no available_transitions). Joining ids against the index the
- * app already holds beats rebuilding those objects.
- */
-export function useQueryIds(query: string | undefined) {
-  return useQuery({
-    queryKey: queryKeys.ids(query ?? ''),
-    queryFn: () => apiGet<QueryIdsResponse>(`/gui/query?q=${encodeURIComponent(query ?? '')}`),
-    enabled: query !== undefined,
   })
 }
 

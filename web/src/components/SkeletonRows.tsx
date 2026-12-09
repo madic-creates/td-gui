@@ -30,6 +30,7 @@ export default function SkeletonRows({
           <span className={`${COL.priority} h-[11px] rounded-sm bg-surface-hover`} />
           <span className={`${COL.updated} h-[11px] rounded-sm bg-surface-hover`} />
           <span className={`${COL.status} h-[11px] rounded-sm bg-surface-hover`} />
+          <span className={COL.actions} />
         </div>
       ))}
     </div>

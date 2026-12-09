@@ -216,28 +216,37 @@ describe('IssueList', () => {
   })
 
   describe('TDQ mode', () => {
-    const indexed = [
+    const all = [
       makeIssue({ id: 'td-bug', status: 'open', type: 'bug', title: 'A real bug' }),
       makeIssue({ id: 'td-prog', status: 'in_progress', type: 'bug', title: 'A bug in flight' }),
       makeIssue({ id: 'td-chore', status: 'open', type: 'chore', title: 'A chore' }),
     ]
 
-    /** Serves the two halves of the index: everything open, and the closed. */
-    function serveIndex(closed: ReturnType<typeof makeIssue>[] = []) {
+    type Issue = ReturnType<typeof makeIssue>
+    const page = (issues: Issue[], total = issues.length) => HttpResponse.json({
+      ok: true,
+      data: { issues, limit: 1000, offset: 0, total, has_more: total > issues.length },
+    })
+
+    /**
+     * One /v1/issues handler for both modes, the way td serves them: without
+     * `q` it is the plain list, with `q` it is whatever `answer` says td
+     * matched, narrowed by any `status` the request carries.
+     */
+    function serve(answer: (q: string) => Issue[], seen: URL[] = []) {
       server.use(http.get('/v1/issues', ({ request }) => {
-        const isClosed = new URL(request.url).searchParams.get('status') === 'closed'
-        const issues = isClosed ? closed : indexed
-        return HttpResponse.json({
-          ok: true,
-          data: { issues, limit: 1000, offset: 0, total: issues.length, has_more: false },
-        })
+        const url = new URL(request.url)
+        const q = url.searchParams.get('q')
+        if (q === null) return page(all)
+        seen.push(url)
+        const status = url.searchParams.getAll('status')
+        const hits = answer(q).filter(i => status.length === 0 || status.includes(i.status))
+        return page(hits)
       }))
+      return seen
     }
 
-    function serveQuery(ids: string[]) {
-      server.use(http.get('/gui/query', () =>
-        HttpResponse.json({ ok: true, data: { ids } })))
-    }
+    const bugs = () => all.filter(i => i.type === 'bug')
 
     async function runQuery(text: string) {
       const user = userEvent.setup()
@@ -245,44 +254,44 @@ describe('IssueList', () => {
       await screen.findByText('A real bug')
       await user.clear(screen.getByLabelText('Search'))
       await user.type(screen.getByLabelText('Search'), text + '{Enter}')
+      return user
     }
 
     it('lists exactly the issues the query returned, in the usual groups', async () => {
-      serveIndex()
-      serveQuery(['td-bug', 'td-prog'])
+      serve(bugs)
 
       await runQuery('?type = bug')
 
-      expect(await screen.findByText('A bug in flight')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByText('A chore')).not.toBeInTheDocument())
+      expect(screen.getByText('A bug in flight')).toBeInTheDocument()
       expect(screen.getByText('A real bug')).toBeInTheDocument()
-      // The chore is in the index but not in the result — the query defines
-      // the set, not the index.
-      expect(screen.queryByText('A chore')).not.toBeInTheDocument()
       expect(screen.getByRole('region', { name: 'in_progress' })).toBeInTheDocument()
     })
 
-    it('sends the query to td-gui, not to td serve', async () => {
-      let seen: URL | undefined
-      serveIndex()
-      server.use(http.get('/gui/query', ({ request }) => {
-        seen = new URL(request.url)
-        return HttpResponse.json({ ok: true, data: { ids: ['td-bug'] } })
-      }))
+    it('sends the query to td serve as q, without a search', async () => {
+      const seen = serve(bugs)
 
       await runQuery('?type = bug AND priority <= P1')
 
-      await screen.findByText('A real bug')
-      expect(seen?.pathname).toBe('/gui/query')
-      expect(seen?.searchParams.get('q')).toBe('type = bug AND priority <= P1')
+      await waitFor(() => expect(seen.length).toBeGreaterThan(0))
+      const last = seen[seen.length - 1]
+      expect(last.pathname).toBe('/v1/issues')
+      expect(last.searchParams.get('q')).toBe('type = bug AND priority <= P1')
+      expect(last.searchParams.has('search')).toBe(false)
     })
 
     it("shows td's own message for an invalid query, with a link to the grammar", async () => {
-      serveIndex()
-      server.use(http.get('/gui/query', () =>
-        HttpResponse.json({
+      server.use(http.get('/v1/issues', ({ request }) => {
+        if (!new URL(request.url).searchParams.has('q')) return page(all)
+        return HttpResponse.json({
           ok: false,
-          error: { code: 'invalid_query', message: 'parse error at line 1, column 9: expected value' },
-        }, { status: 400 })))
+          error: {
+            code: 'validation_error',
+            message: 'parse error at line 1, column 9: expected value',
+            details: { fields: [{ field: 'q', rule: 'tdq', message: 'parse error at line 1, column 9: expected value' }] },
+          },
+        }, { status: 400 })
+      }))
 
       await runQuery('?status =')
 
@@ -291,8 +300,7 @@ describe('IssueList', () => {
     })
 
     it('distinguishes a query that matched nothing from a filtered-out list', async () => {
-      serveIndex()
-      serveQuery([])
+      serve(() => [])
 
       await runQuery('?title ~ nothing')
 
@@ -301,63 +309,47 @@ describe('IssueList', () => {
       expect(screen.queryByText(/clearing the status filters/i)).not.toBeInTheDocument()
     })
 
-    it('counts the results it could not resolve rather than dropping them quietly', async () => {
-      serveIndex()
-      serveQuery(['td-bug', 'td-beyond-the-cache', 'td-also-beyond'])
+    it("says so when td reports more matches than it sent", async () => {
+      server.use(http.get('/v1/issues', ({ request }) =>
+        new URL(request.url).searchParams.has('q') ? page(bugs(), 1500) : page(all)))
 
       await runQuery('?type = bug')
 
-      expect(await screen.findByText(/Showing 1 of 3/)).toBeInTheDocument()
-      expect(screen.getByText(/outside the loaded set/i)).toBeInTheDocument()
+      expect(await screen.findByText(/Showing 2 of 1500/)).toBeInTheDocument()
     })
 
-    it('counts the rows it is sitting on, not the ones a chip just removed', async () => {
-      // The notice bar renders directly above the rows. Counting the query's
-      // resolved hits instead of the rendered ones put "Showing 2 of 3" over a
-      // single row as soon as a chip narrowed the answer.
-      const user = userEvent.setup()
-      serveIndex()
-      serveQuery(['td-bug', 'td-prog', 'td-beyond-the-cache'])
+    it('hands the status chips to td along with the query', async () => {
+      const seen = serve(bugs)
 
-      await runQuery('?type = bug')
-      expect(await screen.findByText(/Showing 2 of 3/)).toBeInTheDocument()
-
-      await user.click(screen.getByRole('checkbox', { name: 'in_progress' }))
-
-      expect(await screen.findByText(/Showing 1 of 3/)).toBeInTheDocument()
-      expect(screen.getAllByRole('listitem')).toHaveLength(1)
-      // The unresolvable hit is still reported: a chip narrows the answer, it
-      // does not make the results outside the loaded set stop existing.
-      expect(screen.getByText(/1 result is outside the loaded set/)).toBeInTheDocument()
-    })
-
-    it('lets the status chips trim a query result without re-running it', async () => {
-      const user = userEvent.setup()
-      let queryRuns = 0
-      serveIndex()
-      server.use(http.get('/gui/query', () => {
-        queryRuns++
-        return HttpResponse.json({ ok: true, data: { ids: ['td-bug', 'td-prog'] } })
-      }))
-
-      await runQuery('?type = bug')
+      const user = await runQuery('?type = bug')
       expect(await screen.findByText('A bug in flight')).toBeInTheDocument()
 
       await user.click(screen.getByRole('checkbox', { name: 'in_progress' }))
 
-      expect(await screen.findByRole('region', { name: 'in_progress' })).toBeInTheDocument()
-      expect(screen.queryByText('A real bug')).not.toBeInTheDocument()
-      expect(queryRuns).toBe(1)
+      await waitFor(() => expect(screen.queryByText('A real bug')).not.toBeInTheDocument())
+      expect(screen.getByRole('region', { name: 'in_progress' })).toBeInTheDocument()
+      const last = seen[seen.length - 1]
+      expect(last.searchParams.get('q')).toBe('type = bug')
+      expect(last.searchParams.getAll('status')).toEqual(['in_progress'])
     })
 
-    it('resolves a query hit that only the closed half of the index holds', async () => {
-      serveIndex([makeIssue({ id: 'td-done', status: 'closed', title: 'A finished bug' })])
-      serveQuery(['td-done'])
+    it('points at the chips when they are what emptied a query result', async () => {
+      const seen = serve(bugs)
+
+      const user = await runQuery('?type = bug')
+      expect(await screen.findByText('A bug in flight')).toBeInTheDocument()
+      await user.click(screen.getByRole('checkbox', { name: 'blocked' }))
+
+      expect(await screen.findByText(/clearing the status filters/i)).toBeInTheDocument()
+      expect(seen[seen.length - 1].searchParams.getAll('status')).toEqual(['blocked'])
+    })
+
+    it('lists a closed issue the query matched, since td includes them', async () => {
+      serve(() => [makeIssue({ id: 'td-done', status: 'closed', type: 'bug', title: 'A finished bug' })])
 
       await runQuery('?type = bug')
 
       expect(await screen.findByText('A finished bug')).toBeInTheDocument()
-      expect(screen.queryByText(/outside the loaded set/i)).not.toBeInTheDocument()
     })
   })
   describe('the url carries the list state', () => {
@@ -374,9 +366,13 @@ describe('IssueList', () => {
     it('runs a query that was in the address bar on mount', async () => {
       let seen: URL | undefined
       serveList()
-      server.use(http.get('/gui/query', ({ request }) => {
-        seen = new URL(request.url)
-        return HttpResponse.json({ ok: true, data: { ids: ['td-bug'] } })
+      server.use(http.get('/v1/issues', ({ request }) => {
+        const url = new URL(request.url)
+        if (url.searchParams.has('q')) seen = url
+        return HttpResponse.json({
+          ok: true,
+          data: { issues: [bug], limit: 1000, offset: 0, total: 1, has_more: false },
+        })
       }))
 
       renderList('/?q=type+%3D+bug')
@@ -447,8 +443,6 @@ describe('IssueList', () => {
     it('puts a query in the url when it is run', async () => {
       const user = userEvent.setup()
       serveList()
-      server.use(http.get('/gui/query', () =>
-        HttpResponse.json({ ok: true, data: { ids: ['td-bug'] } })))
       renderList()
       await screen.findByText('A real bug')
 
@@ -498,8 +492,7 @@ describe('IssueList', () => {
     }))
 
     it('puts a picked query and the board it came from in the url', async () => {
-      server.use(emptyList, http.get('/gui/query', () =>
-        HttpResponse.json({ ok: true, data: { ids: [] } })))
+      server.use(emptyList)
 
       renderList()
       await userEvent.click(screen.getByRole('button', { name: 'Saved queries' }))
@@ -509,7 +502,7 @@ describe('IssueList', () => {
     })
 
     it('names the new board in the url once the query has been saved', async () => {
-      server.use(http.get('/gui/query', () => HttpResponse.json({ ok: true, data: { ids: [] } })),
+      server.use(emptyList,
         http.post('/v1/boards', () => HttpResponse.json(
           { ok: true, data: { board: makeBoard({ id: 'bd-new' }) } }, { status: 201 })))
 
@@ -522,7 +515,7 @@ describe('IssueList', () => {
     })
 
     it('keeps the board while the query is edited, so the change can be written back', async () => {
-      server.use(http.get('/gui/query', () => HttpResponse.json({ ok: true, data: { ids: [] } })))
+      server.use(emptyList)
 
       renderList('/?q=priority+%3C%3D+P1&board=bd-sprint1')
       const input = await screen.findByLabelText('Search')
@@ -534,8 +527,7 @@ describe('IssueList', () => {
     })
 
     it('drops the board when the query goes, since it names nothing then', async () => {
-      server.use(emptyList, http.get('/gui/query', () =>
-        HttpResponse.json({ ok: true, data: { ids: [] } })))
+      server.use(emptyList)
 
       renderList('/?q=priority+%3C%3D+P1&board=bd-sprint1')
       await userEvent.click(await screen.findByRole('button', { name: 'Clear search' }))

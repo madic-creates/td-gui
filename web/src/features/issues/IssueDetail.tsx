@@ -70,7 +70,7 @@ function IssueDetailView({ id }: { id: string }) {
     )
   }
 
-  const { issue, logs, comments, dependencies, blocked_by, latest_handoff, children } = data
+  const { issue, logs, comments, dependencies, blocked_by, latest_handoff, handoffs, children } = data
 
   // `blocked_by` holds the rows where this issue is the one being waited for,
   // so it answers "what does this block" — the opposite of what its name says.
@@ -190,7 +190,7 @@ function IssueDetailView({ id }: { id: string }) {
             </section>
           )}
 
-          {!editing && latest_handoff && <HandoffPanel handoff={latest_handoff} />}
+          {!editing && latest_handoff && <HandoffPanel handoff={latest_handoff} history={handoffs} />}
 
           <DependencyPanel
             issueId={issue.id} dependencies={dependencies} blockedBy={blocked_by} />
@@ -356,13 +356,26 @@ const handoffTone: Record<string, string> = {
   Uncertain: 'text-st-review',
 }
 
-function HandoffPanel({ handoff }: { handoff: Handoff }) {
-  const sections: [string, string[]][] = [
+function handoffSections(handoff: Handoff): [string, string[]][] {
+  return [
     ['Done', handoff.done],
     ['Remaining', handoff.remaining],
     ['Decisions', handoff.decisions],
     ['Uncertain', handoff.uncertain],
   ]
+}
+
+/**
+ * The latest handoff in full, and the ones before it behind a disclosure.
+ *
+ * The history arrives with the issue under `?with=handoffs`, newest first, so
+ * the latest is its head. Filtered by id rather than sliced, so a history
+ * that does not lead with the latest still shows it once, above, and every
+ * other entry below.
+ */
+function HandoffPanel({ handoff, history }: { handoff: Handoff; history?: Handoff[] }) {
+  const sections = handoffSections(handoff)
+  const earlier = (history ?? []).filter(h => h.id !== handoff.id)
   return (
     <section className="mt-6">
       <h2 className="mb-2 text-[11px] uppercase tracking-widest text-ink-muted">Latest handoff</h2>
@@ -397,6 +410,33 @@ function HandoffPanel({ handoff }: { handoff: Handoff }) {
           ))}
         </div>
       </div>
+      {earlier.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[11px] text-ink-muted">
+            {earlier.length} earlier handoff{earlier.length === 1 ? '' : 's'}
+          </summary>
+          <ul className="mt-1.5">
+            {earlier.map(h => (
+              <li key={h.id} className="border-t border-line-subtle py-2">
+                <div className="mb-1 flex items-baseline gap-2 text-[11px]">
+                  <span className="font-mono text-ink-muted">{shortSession(h.session_id)}</span>
+                  <span className="ml-auto text-ink-faint">{relativeTime(h.timestamp)}</span>
+                </div>
+                {handoffSections(h).filter(([, items]) => items.length > 0).map(([title, items]) => (
+                  <div key={title} className="mt-1 text-[11px]">
+                    <h3 className={`uppercase tracking-widest ${handoffTone[title]}`}>{title}</h3>
+                    <ul className="list-disc pl-4 leading-relaxed text-ink-muted">
+                      {items.map((item, i) => (
+                        <li key={i}><Markdown variant="inline">{item}</Markdown></li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   )
 }

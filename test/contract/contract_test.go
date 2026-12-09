@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	"github.com/madic-creates/td-gui/internal/backend"
 	"github.com/madic-creates/td-gui/internal/proxy"
 	"github.com/madic-creates/td-gui/internal/tdbin"
-	"github.com/madic-creates/td-gui/internal/tdquery"
 	"github.com/madic-creates/td-gui/internal/tdstatus"
 )
 
@@ -51,6 +49,16 @@ import (
 // every future call always remembering the flag.)
 func TestMain(m *testing.M) {
 	var restore []func()
+	// td prints "Update available" on stderr once it has cached a newer
+	// release, and several helpers here decode `td ... --json` from combined
+	// output. Off for every td this binary spawns, as tdstatus does for its own.
+	if prev, had := os.LookupEnv("TD_UPDATE_CHECK_DISABLE"); had {
+		restore = append(restore, func() { os.Setenv("TD_UPDATE_CHECK_DISABLE", prev) })
+	} else {
+		restore = append(restore, func() { os.Unsetenv("TD_UPDATE_CHECK_DISABLE") })
+	}
+	os.Setenv("TD_UPDATE_CHECK_DISABLE", "1")
+
 	for _, kv := range os.Environ() {
 		name, value, ok := strings.Cut(kv, "=")
 		if !ok || !strings.HasPrefix(name, "GIT_") {
@@ -73,6 +81,15 @@ func TestMain(m *testing.M) {
 // the suite stays runnable everywhere.
 func newProject(t *testing.T) (frontURL string, issueID string) {
 	t.Helper()
+	return newProjectWith(t, nil)
+}
+
+// newProjectWith is newProject with a seed step run before td serve starts,
+// so a test can arrange the project through td's own CLI. seed gets the
+// runner and the id of newProject's issue; run returns td's combined output.
+// The issue newProjectWith returns is still the first one /v1/issues lists.
+func newProjectWith(t *testing.T, seed func(run func(args ...string) string, created string)) (frontURL string, issueID string) {
+	t.Helper()
 
 	td, err := tdbin.Locate("")
 	if err != nil {
@@ -80,16 +97,26 @@ func newProject(t *testing.T) (frontURL string, issueID string) {
 	}
 
 	dir := t.TempDir()
-	run := func(args ...string) {
+	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(td, args...)
 		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if err != nil {
 			t.Fatalf("td %v failed: %v\n%s", args, err, out)
 		}
+		return string(out)
 	}
 	run("init")
-	run("create", "Contract test issue with a sufficiently long title", "--type", "feature", "--priority", "P1")
+	created := run("create", "Contract test issue with a sufficiently long title", "--type", "feature", "--priority", "P1")
+	if seed != nil {
+		// td prints "CREATED td-xxxxxx"; the id is the last field.
+		fields := strings.Fields(created)
+		if len(fields) == 0 {
+			t.Fatalf("td create printed nothing")
+		}
+		seed(run, fields[len(fields)-1])
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
@@ -1078,138 +1105,10 @@ func TestCreateFieldsContract(t *testing.T) {
 	}
 }
 
-// newQueryHandler seeds a throwaway project and fronts it with the real
-// tdquery handler. No `td serve` here: a query is a subprocess precisely
-// because td serve has no route for one.
-func newQueryHandler(t *testing.T) (http.Handler, string) {
-	t.Helper()
-
-	td, err := tdbin.Locate("")
-	if err != nil {
-		t.Skipf("td not available: %v", err)
-	}
-
-	dir := t.TempDir()
-	run := func(args ...string) string {
-		t.Helper()
-		cmd := exec.Command(td, args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("td %v failed: %v\n%s", args, err, out)
-		}
-		return string(out)
-	}
-	run("init")
-	run("create", "A bug that is critical enough to be found", "--type", "bug", "--priority", "P0")
-	run("create", "A chore that no query in here asks for", "--type", "chore", "--priority", "P3")
-
-	return tdquery.Handler(td, dir), dir
-}
-
-func queryEnvelope(t *testing.T, h http.Handler, q string) (int, queryBody) {
-	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/gui/query?"+url.Values{"q": {q}}.Encode(), nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	var body queryBody
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode %q: %v", rec.Body.String(), err)
-	}
-	return rec.Code, body
-}
-
-type queryBody struct {
-	OK   bool `json:"ok"`
-	Data struct {
-		IDs []string `json:"ids"`
-	} `json:"data"`
-	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-// TestQueryContract pins that a real TDQ expression narrows the result the
-// way `td query` does, which is the whole point of the route: /v1/issues
-// cannot express it.
-func TestQueryContract(t *testing.T) {
-	h, _ := newQueryHandler(t)
-
-	status, body := queryEnvelope(t, h, "type = bug AND priority <= P1")
-
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200", status)
-	}
-	if !body.OK {
-		t.Fatalf("ok = false: %s", body.Error.Message)
-	}
-	if len(body.Data.IDs) != 1 {
-		t.Fatalf("ids = %v, want exactly the one P0 bug", body.Data.IDs)
-	}
-}
-
-// TestQueryNoMatchContract pins the sentence td prints on stdout, exiting 0,
-// when nothing matches. Read as an id it would surface as a phantom row.
-func TestQueryNoMatchContract(t *testing.T) {
-	h, _ := newQueryHandler(t)
-
-	status, body := queryEnvelope(t, h, "title ~ zzzznothingmatchesthis")
-
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200", status)
-	}
-	if len(body.Data.IDs) != 0 {
-		t.Errorf("ids = %v, want none", body.Data.IDs)
-	}
-}
-
-// TestQueryErrorContract pins td's real wording for a broken query. The unit
-// tests use a stub, so without this nothing proves the --json re-run still
-// finds a message in the shape td actually emits.
-func TestQueryErrorContract(t *testing.T) {
-	h, _ := newQueryHandler(t)
-
-	status, body := queryEnvelope(t, h, "status =")
-
-	if status != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400 (message %q)", status, body.Error.Message)
-	}
-	if body.OK {
-		t.Fatal("ok = true, want false")
-	}
-	if !strings.Contains(body.Error.Message, "parse error") {
-		t.Errorf("message = %q, want td's own parse error", body.Error.Message)
-	}
-	if strings.Contains(body.Error.Message, "\x1b") {
-		t.Errorf("message = %q, want no ANSI escapes", body.Error.Message)
-	}
-	if strings.Contains(body.Error.Message, "Usage:") {
-		t.Errorf("message = %q, want no usage block", body.Error.Message)
-	}
-}
-
-// TestQueryFlagLikeContract proves the -- separator does its job against the
-// real flag parser: without it td reads this query as its own --help, prints
-// the help text on stdout and exits 0, and every line of it comes back as an
-// id.
-func TestQueryFlagLikeContract(t *testing.T) {
-	h, _ := newQueryHandler(t)
-
-	_, body := queryEnvelope(t, h, "--help")
-
-	for _, id := range body.Data.IDs {
-		if !strings.HasPrefix(id, "td-") {
-			t.Fatalf("ids = %v, want only issue ids — td parsed the query as a flag", body.Data.IDs)
-		}
-	}
-}
-
 // newStatusProject seeds a throwaway project and fronts it with the real
 // tdstatus handler, plus a runner for driving an issue into a given status.
-// No `td serve` here, for the same reason as the query handler's: a status
-// change leaves the proxy precisely because td serve has no route for one.
+// No `td serve` here: a status change leaves the proxy precisely because td
+// serve has no route for one.
 func newStatusProject(t *testing.T) (h http.Handler, seed func(status string) string, statusOf func(id string) string, showText func(id string) string) {
 	t.Helper()
 

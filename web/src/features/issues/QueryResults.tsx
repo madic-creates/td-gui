@@ -1,14 +1,13 @@
-import { useQueryIds, type IssueListParams } from '../../api/queries'
+import { useIssues, type IssueListParams } from '../../api/queries'
 import { ApiError } from '../../api/client'
 import ErrorPanel from '../../components/ErrorPanel'
 import EmptyState from '../../components/EmptyState'
 import SkeletonRows from '../../components/SkeletonRows'
 import IssueRows from './IssueRows'
-import { useIssueIndex } from './useIssueIndex'
 import type { Sort } from './ordering'
 
 interface Props {
-  /** `params.query` is what runs; the status chips trim what comes back. */
+  /** `params.query` decides the set; the status chips narrow it. */
   params: IssueListParams & { query: string }
   sort: Sort
   onSortChange: (sort: Sort) => void
@@ -17,20 +16,19 @@ interface Props {
 /**
  * The list, for a TDQ query.
  *
- * The query defines the set and the chips trim it, in that order: td decided
- * which issues match, and narrowing the answer afterwards is a client-side
- * filter, not a second query. Toggling a chip therefore starts no process.
+ * td serve runs the expression itself (`GET /v1/issues?q=`), so the rows are
+ * the same issue objects the plain list carries, available_transitions
+ * included. The status chips ride along as `status=`, which td applies to the
+ * query's result: the expression decides the set and the chips narrow it,
+ * both on td's side.
  *
- * The join is against the index rather than a second fetch. `td query` hands
- * back ids; the issue objects they name are already in react-query's cache
- * for the most part, because the search path and IssueDetail both pull the
- * same two list queries.
+ * Unlike the plain list, a query includes closed issues unless it says
+ * otherwise. That is td's reading of TDQ, the same as `td query`.
  */
 export default function QueryResults({ params, sort, onSortChange }: Props) {
-  const { data, error, isPending } = useQueryIds(params.query)
-  const index = useIssueIndex()
+  const { data, error, isPending } = useIssues(params)
 
-  if (isPending || index.isPending) return <SkeletonRows />
+  if (isPending) return <SkeletonRows />
 
   if (error) {
     // No link to the grammar here: IssueFilters already shows one directly
@@ -46,59 +44,32 @@ export default function QueryResults({ params, sort, onSortChange }: Props) {
     )
   }
 
-  // An id the index cannot resolve is a real result, just not one we hold —
-  // the index caps at 1000 issues per half, and a query has no such cap. It
-  // is counted rather than dropped, so the row count never quietly disagrees
-  // with what `td query` would print.
-  const matched = data.ids.map(id => index.index.get(id)).filter(issue => issue !== undefined)
-  const missing = data.ids.length - matched.length
-
-  if (data.ids.length === 0) {
-    return (
-      <EmptyState
-        message="No issues match this query."
-        hint="Widen it, or drop the leading ? to search the text instead."
-      />
-    )
-  }
-
-  // The chips narrow what the query already decided. Applied here rather than
-  // handed to td, so a chip toggle costs no subprocess.
-  const shown = params.status
-    ? matched.filter(issue => params.status!.includes(issue.status))
-    : matched
-
-  if (shown.length === 0) {
+  if (data.issues.length === 0) {
     return (
       <EmptyState
         message="No issues match this query."
         hint={
-          missing > 0
-            ? `${missing} matching ${missing === 1 ? 'issue is' : 'issues are'} outside the loaded set.`
-            : 'Try clearing the status filters.'
+          params.status
+            ? 'Try clearing the status filters.'
+            : 'Widen it, or drop the leading ? to search the text instead.'
         }
       />
     )
   }
 
+  // Read from td's own `has_more` rather than inferred from a full page:
+  // whether the answer is complete is td's to say.
   return (
     <IssueRows
-      issues={shown}
+      issues={data.issues}
       sort={sort}
       onSortChange={onSortChange}
-      truncated={missing > 0}
-      /* `shown.length`, not `matched.length`: the bar renders directly above
-         these rows, so it has to count the rows it sits on. With a chip active
-         the two differ, and a bar reading "Showing 2 of 3" over one row is the
-         quiet disagreement the count exists to prevent. Both clauses stay
-         individually true — the rest of the gap is the chips, which are on
-         screen and lit while they narrow the answer. */
+      truncated={data.has_more}
       notice={
-        missing > 0 && (
+        data.has_more && (
           <>
-            Showing {shown.length} of {data.ids.length} —{' '}
-            {missing === 1 ? '1 result is' : `${missing} results are`} outside the
-            loaded set.
+            Showing {data.issues.length} of {data.total}, narrow the query to see
+            the rest.
           </>
         )
       }

@@ -59,6 +59,7 @@ export default function IssueListHeader({
       <span className={COL.priority}><SortButton column="priority" sort={sort} onChange={onChange} /></span>
       <span className={COL.updated}><SortButton column="updated" sort={sort} onChange={onChange} /></span>
       <span className={COL.status}>STATUS</span>
+      <span className={COL.actions} />
     </div>
   )
 }

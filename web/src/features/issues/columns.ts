@@ -40,4 +40,8 @@ export const COL = {
   // explicit height, so a second line is the worse of the two failures.
   updated: 'w-[74px] shrink-0 text-right whitespace-nowrap',
   status: 'w-[74px] shrink-0 text-right',
+  // The row's actions toggle. Every row reserves it, with or without a
+  // button in it, so the status column lines up down the list and with the
+  // header whatever td reports for each issue.
+  actions: 'w-6 shrink-0',
 } as const

@@ -143,6 +143,11 @@ export interface IssueDetail {
   dependencies: Dependency[]
   blocked_by: Dependency[]
   latest_handoff: Handoff | null
+  /**
+   * Every handoff, newest first, so `handoffs[0]` is `latest_handoff`.
+   * Present only under `?with=handoffs`.
+   */
+  handoffs?: Handoff[]
   /** The issues whose parent this is; an empty list when there are none. */
   children: Issue[]
 }
@@ -187,9 +192,6 @@ export interface FieldError {
 export type ApiErrorCode =
   | 'validation_error' | 'unauthorized' | 'forbidden'
   | 'not_found' | 'conflict' | 'internal'
-  // Not one of td's: td-gui's own /gui/query returns it for a TDQ expression
-  // td refused to parse. It leaves with the route.
-  | 'invalid_query'
 
 /**
  * One unresolved blocker. td already filters closed blockers out, so every
