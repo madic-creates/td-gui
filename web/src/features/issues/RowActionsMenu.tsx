@@ -86,8 +86,10 @@ export default function RowActionsMenu({ issue, isAnchor, onClose }: Props) {
       ref={popover}
       onKeyDown={onKeyDown}
       // Under the toggle, right edges aligned, so it opens toward the row it
-      // belongs to rather than off the side of the page.
-      className="absolute right-4 top-full z-10 -mt-1.5 w-72 rounded-sm border border-line bg-surface py-1 text-[13px] shadow-lg"
+      // belongs to rather than off the side of the page. Narrow while it is a
+      // list of short labels, wide once it holds a reason field and an
+      // approval's attribution.
+      className={`absolute right-4 top-full z-10 -mt-1.5 rounded-sm border border-line bg-surface py-1 text-[13px] shadow-lg ${flow.pending ? 'w-72' : 'w-44'}`}
     >
       {flow.pending ? (
         <div className="px-3 pt-1 pb-2">
