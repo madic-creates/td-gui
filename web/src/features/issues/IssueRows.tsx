@@ -65,12 +65,17 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
             truncated={truncated}
           />
           <ul>
-            {group.issues.map(issue => (
+            {group.issues.map(issue => {
+              const open = openId === issue.id
+              return (
               <li key={issue.id} className="relative">
                 <Link
                   to={`/issues/${issue.id}`}
                   state={fromList}
-                  className={`${ROW} hover:bg-surface-hover hover:shadow-[inset_2px_0_0_var(--color-accent)]`}
+                  // While its panel is open the row keeps the hover look, so
+                  // the panel below reads as belonging to it.
+                  data-actions-open={open || undefined}
+                  className={`${ROW} hover:bg-surface-hover hover:shadow-[inset_2px_0_0_var(--color-accent)] ${open ? 'bg-surface-hover shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}
                 >
                   <span className={`${COL.id} font-mono text-ink-faint`}>{issue.id}</span>
                   <span className={`${COL.title} text-ink`}>{issue.title}</span>
@@ -96,18 +101,17 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
                       else toggles.current.delete(issue.id)
                     }}
                     aria-label={`Actions for ${issue.id}`}
-                    aria-expanded={openId === issue.id}
-                    onClick={() => (openId === issue.id ? close(issue.id) : setOpenId(issue.id))}
-                    className="absolute right-4 top-0 flex h-row w-6 items-center justify-center text-ink-faint hover:text-ink"
+                    aria-expanded={open}
+                    onClick={() => (open ? close(issue.id) : setOpenId(issue.id))}
+                    className={`absolute right-4 top-0 flex h-row w-6 items-center justify-center ${open ? 'text-accent' : 'text-ink-faint hover:text-ink'}`}
                   >
                     <MoreIcon />
                   </button>
                 ) : null}
-                {openId === issue.id && (
-                  <RowActionsPanel issue={issue} onClose={() => close(issue.id)} />
-                )}
+                {open && <RowActionsPanel issue={issue} onClose={() => close(issue.id)} />}
               </li>
-            ))}
+              )
+            })}
           </ul>
         </section>
       ))}

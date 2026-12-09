@@ -115,6 +115,30 @@ describe('IssueRows actions', () => {
     expect(screen.getByRole('dialog', { name: 'Actions for td-c3d4' })).toBeInTheDocument()
   })
 
+  it('puts the transitions and Dismiss on one row, without repeating the id', async () => {
+    renderRows([startable])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
+
+    const panel = screen.getByRole('dialog', { name: 'Actions for td-a1b2' })
+    expect(within(panel).queryByText(/Actions:/)).not.toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
+  })
+
+  it('marks the row whose panel is open', async () => {
+    const other = makeIssue({
+      id: 'td-c3d4', title: 'A second row nobody opened', status: 'open', available_transitions: ['start'],
+    })
+    renderRows([startable, other])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for td-a1b2' }))
+
+    const open = screen.getByRole('link', { name: /An issue td lets this session start/ })
+    const closed = screen.getByRole('link', { name: /A second row nobody opened/ })
+    expect(open).toHaveAttribute('data-actions-open')
+    expect(closed).not.toHaveAttribute('data-actions-open')
+  })
+
   it('still opens the issue from the row itself', () => {
     renderRows([startable])
 

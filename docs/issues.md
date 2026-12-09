@@ -31,7 +31,8 @@ directions. They never flip to the top.
 ### Acting on a row
 
 A row whose issue td offers transitions for has **⋯** at its right edge. It
-opens the same buttons as the detail page, directly under the row: start,
+opens the same buttons as the detail page, directly under the row, which stays
+highlighted while they are open: start,
 request review, block and so on, exactly the ones td reports for that issue
 and nothing else. Actions that ask for a reason open their form in place, and
 when td refuses, its own message stays in the panel. Once td accepts, the

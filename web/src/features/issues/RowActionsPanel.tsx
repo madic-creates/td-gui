@@ -32,21 +32,15 @@ export default function RowActionsPanel({ issue, onClose }: Props) {
       aria-label={`Actions for ${issue.id}`}
       tabIndex={-1}
       onKeyDown={e => { if (e.key === 'Escape') onClose() }}
-      className="border-b border-line bg-surface-inset px-4 py-3"
+      // One row, no heading: the row above already names the issue, and the
+      // accent bar it carries while this is open says which row that is.
+      // The left padding is the row's own padding, id column and gap, so the
+      // buttons start under the title they act on.
+      className="flex items-start gap-3 border-b border-line bg-surface-inset py-2.5 pr-4 pl-[calc(1rem+74px+0.75rem)]"
     >
-      <div className="flex items-center gap-2.5">
-        <p className="truncate text-[11px] uppercase tracking-widest text-ink-muted">
-          Actions: <span className="font-mono normal-case tracking-normal">{issue.id}</span>
-        </p>
-        <span className="flex-1" />
-        <button
-          type="button" onClick={onClose}
-          className="rounded-sm border border-line px-2.5 py-1 text-[11px] text-ink-muted"
-        >
-          Dismiss
-        </button>
-      </div>
-      <div className="mt-3 border-t border-line-subtle pt-3">
+      {/* A block, not the flex row itself: TransitionBar renders its buttons,
+          reason form and error as siblings, and they stack here. */}
+      <div className="min-w-0 flex-1">
         <TransitionBar
           issueId={issue.id}
           available={issue.available_transitions}
@@ -56,6 +50,12 @@ export default function RowActionsPanel({ issue, onClose }: Props) {
           onDone={onClose}
         />
       </div>
+      <button
+        type="button" onClick={onClose}
+        className="shrink-0 rounded-sm border border-line px-2.5 py-1 text-[11px] text-ink-muted"
+      >
+        Dismiss
+      </button>
     </div>
   )
 }
