@@ -1097,8 +1097,8 @@ func TestCreateFieldsContract(t *testing.T) {
 
 // newStatusProject seeds a throwaway project and fronts it with the real
 // tdstatus handler, plus a runner for driving an issue into a given status.
-// No `td serve` here, for the same reason as the query handler's: a status
-// change leaves the proxy precisely because td serve has no route for one.
+// No `td serve` here: a status change leaves the proxy precisely because td
+// serve has no route for one.
 func newStatusProject(t *testing.T) (h http.Handler, seed func(status string) string, statusOf func(id string) string, showText func(id string) string) {
 	t.Helper()
 
