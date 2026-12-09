@@ -187,6 +187,10 @@ The fencing:
   `--json` is silent on both streams. So the plain form runs, and the streams
   decide: stdout confirms, stderr refuses, and silence on both is neither and
   is reported as a failure.
+- td runs with `NO_COLOR=1` and `TD_UPDATE_CHECK_DISABLE=1`. The second is
+  load-bearing: td prints its "Update available" notice on stderr ahead of
+  everything else, and the first stderr line is what the user reads as td's
+  refusal.
 
 `test/contract` pins all twenty jumps against a real td, because the shape of
 that matrix is td's to change: `td update --status` enforces its own rules,

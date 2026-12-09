@@ -167,10 +167,14 @@ func (h *handler) run(ctx context.Context, c change) (stdout, stderr string, err
 // NO_COLOR keeps td's refusal plain text. td v0.70.0 already drops colour
 // when its output is not a terminal, which a pipe never is; the variable
 // says the same thing explicitly, so td-gui strips no escapes of its own.
+//
+// TD_UPDATE_CHECK_DISABLE keeps td's "Update available" notice off stderr.
+// td prints it ahead of everything else there, and message reads the first
+// stderr line as td's refusal.
 func (h *handler) exec(ctx context.Context, args ...string) (stdout, stderr string, err error) {
 	var out, errOut strings.Builder
 	cmd := exec.CommandContext(ctx, h.td, args...)
-	cmd.Env = append(os.Environ(), "NO_COLOR=1")
+	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TD_UPDATE_CHECK_DISABLE=1")
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
 	err = cmd.Run()

@@ -223,6 +223,21 @@ func TestHandlerAsksTdForNoColour(t *testing.T) {
 	}
 }
 
+// td prints "Update available: ..." on stderr whenever it has cached a newer
+// release, ahead of anything else it writes there. message reads the first
+// stderr line as td's refusal, so the notice would stand in for td's answer.
+// TD_UPDATE_CHECK_DISABLE turns the notice off at the source.
+func TestHandlerTurnsOffTdsUpdateNotice(t *testing.T) {
+	td, _ := stubTd(t, `printf 'ERROR: TD_UPDATE_CHECK_DISABLE=%s\n' "$TD_UPDATE_CHECK_DISABLE" >&2`)
+	h, _ := testHandler(t, td)
+
+	env := decode(t, post(t, h, body("td-a1b2", "open")))
+
+	if want := "TD_UPDATE_CHECK_DISABLE=1"; env.Error.Message != want {
+		t.Errorf("message = %q, want %q", env.Error.Message, want)
+	}
+}
+
 // A td that prints nothing at all has neither applied the change nor said
 // why. Reporting that as success would leave the browser showing a status the
 // database does not have.

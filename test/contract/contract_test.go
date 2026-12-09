@@ -49,6 +49,16 @@ import (
 // every future call always remembering the flag.)
 func TestMain(m *testing.M) {
 	var restore []func()
+	// td prints "Update available" on stderr once it has cached a newer
+	// release, and several helpers here decode `td ... --json` from combined
+	// output. Off for every td this binary spawns, as tdstatus does for its own.
+	if prev, had := os.LookupEnv("TD_UPDATE_CHECK_DISABLE"); had {
+		restore = append(restore, func() { os.Setenv("TD_UPDATE_CHECK_DISABLE", prev) })
+	} else {
+		restore = append(restore, func() { os.Unsetenv("TD_UPDATE_CHECK_DISABLE") })
+	}
+	os.Setenv("TD_UPDATE_CHECK_DISABLE", "1")
+
 	for _, kv := range os.Environ() {
 		name, value, ok := strings.Cut(kv, "=")
 		if !ok || !strings.HasPrefix(name, "GIT_") {
