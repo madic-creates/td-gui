@@ -28,6 +28,16 @@ Rows that cannot be sorted on the chosen key, for example one with an
 unrecognised priority or an unparseable timestamp, always go last, in both
 directions. They never flip to the top.
 
+### Acting on a row
+
+A row whose issue td offers transitions for has **⋯** at its right edge. It
+opens the same buttons as the detail page, directly under the row: start,
+request review, block and so on, exactly the ones td reports for that issue
+and nothing else. Actions that ask for a reason open their form in place, and
+when td refuses, its own message stays in the panel. Once td accepts, the
+panel closes and the row moves to its new status group. Escape or **Dismiss**
+closes the panel without doing anything.
+
 ### Filtering and searching
 
 The search box passes your text to td, which matches it against the issue text.

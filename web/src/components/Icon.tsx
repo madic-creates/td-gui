@@ -101,6 +101,11 @@ export function AboutIcon() {
   )
 }
 
+/** Three dots: more actions for the thing it sits beside. */
+export function MoreIcon() {
+  return <Icon><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" strokeWidth="2.25" /></Icon>
+}
+
 export function ArrowUpIcon() {
   return <Icon><path d="M8 13V3.5M4.25 7.25L8 3.5l3.75 3.75" /></Icon>
 }

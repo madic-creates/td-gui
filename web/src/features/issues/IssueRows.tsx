@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import StatusTag from '../../components/StatusTag'
 import PriorityTag from '../../components/PriorityTag'
@@ -8,6 +8,8 @@ import { groupByStatus, type Sort } from './ordering'
 import { listStateFor } from './listUrl'
 import { relativeTime } from '../../lib/format'
 import { COL, ROW } from './columns'
+import RowActionsPanel from './RowActionsPanel'
+import { MoreIcon } from '../../components/Icon'
 import type { Issue } from '../../api/types'
 
 interface Props {
@@ -27,16 +29,26 @@ interface Props {
 /**
  * The list body: a notice bar, the sort header, and the status groups.
  *
- * Shared by both paths into the list — full-text search through /v1/issues,
- * and a TDQ query joined against the index — so that a query result is not a
- * second kind of row with its own drift. Same objects, same grouping, same
- * sort, same markup.
+ * Shared by both paths into the list, full-text search and a TDQ query, both
+ * through /v1/issues, so that a query result is not a second kind of row with
+ * its own drift. Same objects, same grouping, same sort, same markup.
+ *
+ * A row whose issue carries available_transitions gets an actions toggle at
+ * its end, opening td's transitions under the row. One panel at a time: a
+ * second toggle moves it rather than stacking two.
  */
 export default function IssueRows({ issues, sort, onSortChange, truncated, notice }: Props) {
   const groups = groupByStatus(issues, sort)
   // The filter the reader is looking at, handed to the detail view so its
   // back link returns to this list rather than an unfiltered one.
   const fromList = listStateFor(useLocation().search)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const toggles = useRef(new Map<string, HTMLButtonElement>())
+  /** Closes the panel and hands focus back to the toggle that opened it. */
+  const close = (id: string) => {
+    setOpenId(null)
+    toggles.current.get(id)?.focus()
+  }
   return (
     <>
       {notice && (
@@ -54,7 +66,7 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
           />
           <ul>
             {group.issues.map(issue => (
-              <li key={issue.id}>
+              <li key={issue.id} className="relative">
                 <Link
                   to={`/issues/${issue.id}`}
                   state={fromList}
@@ -71,7 +83,29 @@ export default function IssueRows({ issues, sort, onSortChange, truncated, notic
                     {relativeTime(issue.updated_at)}
                   </time>
                   <span className={COL.status}><StatusTag status={issue.status} /></span>
+                  <span className={COL.actions} />
                 </Link>
+                {/* Over the row's reserved actions cell rather than inside the
+                    link: a button cannot nest in an anchor. Absent when td
+                    reported no transitions, the same rule TransitionBar keeps. */}
+                {issue.available_transitions?.length ? (
+                  <button
+                    type="button"
+                    ref={el => {
+                      if (el) toggles.current.set(issue.id, el)
+                      else toggles.current.delete(issue.id)
+                    }}
+                    aria-label={`Actions for ${issue.id}`}
+                    aria-expanded={openId === issue.id}
+                    onClick={() => (openId === issue.id ? close(issue.id) : setOpenId(issue.id))}
+                    className="absolute right-4 top-0 flex h-row w-6 items-center justify-center text-ink-faint hover:text-ink"
+                  >
+                    <MoreIcon />
+                  </button>
+                ) : null}
+                {openId === issue.id && (
+                  <RowActionsPanel issue={issue} onClose={() => close(issue.id)} />
+                )}
               </li>
             ))}
           </ul>
