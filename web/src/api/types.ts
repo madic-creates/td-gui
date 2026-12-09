@@ -143,6 +143,11 @@ export interface IssueDetail {
   dependencies: Dependency[]
   blocked_by: Dependency[]
   latest_handoff: Handoff | null
+  /**
+   * Every handoff, newest first, so `handoffs[0]` is `latest_handoff`.
+   * Present only under `?with=handoffs`.
+   */
+  handoffs?: Handoff[]
   /** The issues whose parent this is; an empty list when there are none. */
   children: Issue[]
 }

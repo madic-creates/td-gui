@@ -57,9 +57,10 @@ export function useIssues(params: IssueListParams) {
 export function useIssue(id: string) {
   return useQuery({
     queryKey: issueKeys.detail(id),
-    // Review history always rides along: expanding it then needs no second
-    // request, no extra loading state, and no second cache entry per issue.
-    queryFn: () => apiGet<IssueDetail>(`/v1/issues/${encodeId(id)}?with=reviews`),
+    // Review and handoff history always ride along: expanding either then
+    // needs no second request, no extra loading state, and no second cache
+    // entry per issue. td rejects an unknown `with` token, so only these two.
+    queryFn: () => apiGet<IssueDetail>(`/v1/issues/${encodeId(id)}?with=reviews,handoffs`),
     enabled: id !== '',
   })
 }

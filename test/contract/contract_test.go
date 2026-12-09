@@ -74,10 +74,11 @@ func newProject(t *testing.T) (frontURL string, issueID string) {
 	return newProjectWith(t, nil)
 }
 
-// newProjectWith is newProject with extra td commands run before td serve
-// starts, so a test can seed the project through td's own CLI. The issue it
-// returns is still the first one /v1/issues lists.
-func newProjectWith(t *testing.T, seed [][]string) (frontURL string, issueID string) {
+// newProjectWith is newProject with a seed step run before td serve starts,
+// so a test can arrange the project through td's own CLI. seed gets the
+// runner and the id of newProject's issue; run returns td's combined output.
+// The issue newProjectWith returns is still the first one /v1/issues lists.
+func newProjectWith(t *testing.T, seed func(run func(args ...string) string, created string)) (frontURL string, issueID string) {
 	t.Helper()
 
 	td, err := tdbin.Locate("")
@@ -86,18 +87,25 @@ func newProjectWith(t *testing.T, seed [][]string) (frontURL string, issueID str
 	}
 
 	dir := t.TempDir()
-	run := func(args ...string) {
+	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(td, args...)
 		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if err != nil {
 			t.Fatalf("td %v failed: %v\n%s", args, err, out)
 		}
+		return string(out)
 	}
 	run("init")
-	run("create", "Contract test issue with a sufficiently long title", "--type", "feature", "--priority", "P1")
-	for _, args := range seed {
-		run(args...)
+	created := run("create", "Contract test issue with a sufficiently long title", "--type", "feature", "--priority", "P1")
+	if seed != nil {
+		// td prints "CREATED td-xxxxxx"; the id is the last field.
+		fields := strings.Fields(created)
+		if len(fields) == 0 {
+			t.Fatalf("td create printed nothing")
+		}
+		seed(run, fields[len(fields)-1])
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -175,7 +175,9 @@ Click any row to open it. The detail page shows, from top to bottom:
   list written at the CLI comes out as a list, a fenced block as a code block.
   See [Markdown in long text](#markdown-in-long-text).
 - **The latest handoff**, split the way td stores it: done, remaining,
-  decisions and uncertain. Sections with nothing in them are left out.
+  decisions and uncertain. Sections with nothing in them are left out. When
+  the issue has been handed off more than once, **N earlier handoffs** under
+  it opens the rest, newest first, each with the session that wrote it.
 - **Dependencies**: what this issue is waiting for, with the resolved ones
   listed separately, plus a box for adding another. Below that, **Blocks**
   shows what is waiting for this issue, and for an epic, **Tasks** shows its

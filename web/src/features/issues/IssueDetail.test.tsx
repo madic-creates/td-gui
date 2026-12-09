@@ -825,7 +825,7 @@ describe('IssueDetail', () => {
 
   // History is always loaded, so expanding it needs no second request and no
   // second cache entry for the same issue.
-  it('requests the review history with the issue', async () => {
+  it('requests the review and handoff history with the issue', async () => {
     let seen: URL | undefined
     server.use(http.get('/v1/issues/td-6a0883', ({ request }) => {
       seen = new URL(request.url)
@@ -834,7 +834,7 @@ describe('IssueDetail', () => {
 
     renderDetail()
     await screen.findByText('Probe issue for API shape')
-    expect(seen?.searchParams.get('with')).toBe('reviews')
+    expect(seen?.searchParams.get('with')).toBe('reviews,handoffs')
   })
 
   // An empty section used to render as a heading with nothing under it, which
@@ -1197,5 +1197,76 @@ describe('IssueDetail', () => {
 
     renderDetail()
     expect(await screen.findByText('Looks right')).toBeInTheDocument()
+  })
+})
+
+describe('IssueDetail handoff history', () => {
+  const handoff = (id: string, done: string, timestamp: string) => ({
+    id, issue_id: 'td-6a0883', session_id: 'ses_0ld3r1', done: [done],
+    remaining: [], decisions: [], uncertain: [], timestamp,
+  })
+  const latest = handoff('ho-3', 'third pass', '2026-08-14T15:04:10+02:00')
+  const second = handoff('ho-2', 'second pass', '2026-08-13T15:04:10+02:00')
+  const first = handoff('ho-1', 'first pass', '2026-08-12T15:04:10+02:00')
+
+  function serveDetail(extra: Record<string, unknown>, seen: URL[] = []) {
+    server.use(http.get('/v1/issues/td-6a0883', ({ request }) => {
+      seen.push(new URL(request.url))
+      return HttpResponse.json({ ok: true, data: { ...detail, latest_handoff: latest, ...extra } })
+    }))
+    return seen
+  }
+
+  it('asks td for every handoff along with the reviews', async () => {
+    const seen = serveDetail({ handoffs: [latest] })
+
+    renderDetail()
+    await screen.findByText('Latest handoff')
+
+    const withTokens = seen[0].searchParams.getAll('with').flatMap(v => v.split(','))
+    expect(withTokens).toEqual(expect.arrayContaining(['reviews', 'handoffs']))
+  })
+
+  it('offers no history when the latest handoff is the only one', async () => {
+    serveDetail({ handoffs: [latest] })
+
+    renderDetail()
+    await screen.findByText('third pass')
+
+    expect(screen.queryByText(/earlier handoff/)).not.toBeInTheDocument()
+  })
+
+  it('offers no history when td sent none', async () => {
+    serveDetail({})
+
+    renderDetail()
+    await screen.findByText('third pass')
+
+    expect(screen.queryByText(/earlier handoff/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the earlier handoffs behind a disclosure, newest first', async () => {
+    serveDetail({ handoffs: [latest, second, first] })
+
+    renderDetail()
+    const summary = await screen.findByText('2 earlier handoffs')
+    expect(screen.getByText('second pass')).not.toBeVisible()
+
+    await userEvent.click(summary)
+
+    expect(screen.getByText('second pass')).toBeVisible()
+    expect(screen.getByText('first pass')).toBeVisible()
+    const passes = screen.getAllByText(/^(second|first) pass$/).map(el => el.textContent)
+    expect(passes).toEqual(['second pass', 'first pass'])
+    // The latest is shown once, above the disclosure, not again inside it.
+    expect(screen.getAllByText('third pass')).toHaveLength(1)
+  })
+
+  it('names one earlier handoff in the singular', async () => {
+    serveDetail({ handoffs: [latest, second] })
+
+    renderDetail()
+
+    expect(await screen.findByText('1 earlier handoff')).toBeInTheDocument()
   })
 })

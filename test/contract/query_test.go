@@ -65,17 +65,12 @@ func (r listResult) ids() []string {
 // feature, then closes the feature, so a query has something to tell apart.
 func newQueryProject(t *testing.T) (front, closedID string) {
 	t.Helper()
-	front, id := newProjectWith(t, [][]string{
-		{"create", "A bug that is critical enough to be found", "--type", "bug", "--priority", "P0"},
-		{"create", "A chore that no query in here asks for", "--type", "chore", "--priority", "P3"},
+	var id string
+	front, _ = newProjectWith(t, func(run func(args ...string) string, created string) {
+		id = created
+		run("create", "A bug that is critical enough to be found", "--type", "bug", "--priority", "P0")
+		run("create", "A chore that no query in here asks for", "--type", "chore", "--priority", "P3")
 	})
-	// newProject's issue is the P1 feature only if td lists by priority; find
-	// it by type instead of trusting the order.
-	for _, issue := range listIssues(t, front, url.Values{"limit": {"1000"}}).Data.Issues {
-		if issue.Type == "feature" {
-			id = issue.ID
-		}
-	}
 	if code := post(t, front+"/v1/issues/"+id+"/close", `{}`); code != http.StatusOK {
 		t.Fatalf("close %s: status = %d", id, code)
 	}
@@ -201,5 +196,41 @@ func TestListAcceptsWhatTheGUISendsContract(t *testing.T) {
 		if got := listIssues(t, front, params); got.Status != http.StatusOK {
 			t.Errorf("?%s: status = %d (%s), want 200", params.Encode(), got.Status, got.Error.Message)
 		}
+	}
+}
+
+// TestHandoffHistoryContract pins the detail request useIssue sends,
+// `with=reviews,handoffs`, and the shape HandoffPanel reads: every handoff,
+// newest first, with latest_handoff equal to the head.
+func TestHandoffHistoryContract(t *testing.T) {
+	var id string
+	front, _ := newProjectWith(t, func(run func(args ...string) string, created string) {
+		id = created
+		run("handoff", id, "--done", "first pass")
+		run("handoff", id, "--done", "second pass")
+	})
+
+	var body struct {
+		Data struct {
+			LatestHandoff struct {
+				ID string `json:"id"`
+			} `json:"latest_handoff"`
+			Handoffs []struct {
+				ID   string   `json:"id"`
+				Done []string `json:"done"`
+			} `json:"handoffs"`
+		} `json:"data"`
+	}
+	getJSON(t, front+"/v1/issues/"+id+"?with=reviews,handoffs", &body)
+
+	h := body.Data.Handoffs
+	if len(h) != 2 {
+		t.Fatalf("handoffs = %+v, want both", h)
+	}
+	if h[0].ID != body.Data.LatestHandoff.ID {
+		t.Errorf("handoffs[0] = %s, latest_handoff = %s, want the same", h[0].ID, body.Data.LatestHandoff.ID)
+	}
+	if len(h[0].Done) != 1 || h[0].Done[0] != "second pass" {
+		t.Errorf("handoffs[0].done = %v, want the newer handoff first", h[0].Done)
 	}
 }
