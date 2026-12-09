@@ -69,14 +69,14 @@ the place of the list, word for word. Correct the query and press Enter again,
 or delete the question mark to go back to searching.
 
 The status chips still work in query mode. The query decides which issues
-match, and the chips narrow that answer afterwards, without running the query
-again.
+match, and the chips narrow that answer. Unlike the plain list, a query
+includes closed issues unless it says otherwise, the same as `td query` on the
+command line; add `status != closed` to the query, or light the chips you
+want, to leave them out.
 
-Two limits are worth knowing. A query scans at most 10000 issues, which is td's
-own default. And the results are matched against the issues the page has
-already loaded, so on a project past the 1000-issue cap a query can match an
-issue the page does not hold; the note above the list then says how many
-results are outside the loaded set rather than dropping them quietly.
+A query scans at most 10000 issues, which is td's own default, and the list
+shows at most 1000 of the matches. When td reports more, the note above the
+list says how many there are.
 
 To go back to full-text search, delete the question mark. There is no way to
 search for text that itself begins with one.

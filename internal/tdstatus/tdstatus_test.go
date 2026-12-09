@@ -14,7 +14,7 @@ import (
 // stubTd writes an executable standing in for the td binary, whose behaviour
 // is the POSIX shell fragment body. It also appends its own argv to the
 // returned log, one element per line — the only way to prove what reached the
-// process without a shell of our own in between. Same stub as tdquery's.
+// process without a shell of our own in between.
 func stubTd(t *testing.T, body string) (path, argvLog string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -101,8 +101,7 @@ func TestHandlerUnstartsWhenTheTargetIsOpen(t *testing.T) {
 	}
 }
 
-// The id goes behind a --, for the reason tdquery documents: without the
-// separator td's flag parser claims a leading-dash argument as its own.
+// The id goes behind a --: without the separator td's flag parser claims a leading-dash argument as its own.
 func TestHandlerUpdatesTheStatusForEveryOtherTarget(t *testing.T) {
 	td, log := stubTd(t, "printf 'UPDATED td-a1b2\\n'")
 	h, dir := testHandler(t, td)

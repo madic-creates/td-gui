@@ -25,10 +25,10 @@ func TestCheckMinVersion(t *testing.T) {
 	}{
 		{"newer than minimum", "v99.0.0", ""},
 		{"exactly minimum", minTdVersion, ""},
-		{"older than minimum", "v0.10.0", "td v0.10.0 is too old, v0.66.0 or newer is required"},
-		// The board UI sends every move to /v1/boards/{id}/move, which td
-		// v0.65 does not serve.
-		{"last release without the board move", "v0.65.0", "td v0.65.0 is too old, v0.66.0 or newer is required"},
+		{"older than minimum", "v0.10.0", "td v0.10.0 is too old, v0.70.0 or newer is required"},
+		// The list sends every TDQ query to /v1/issues?q=, which td v0.69
+		// ignores, answering the unfiltered list instead.
+		{"last release without ?q=", "v0.69.0", "td v0.69.0 is too old, v0.70.0 or newer is required"},
 		{"unparseable version", "not-a-version", `unparseable version "not-a-version"`},
 	}
 	for _, tt := range tests {
@@ -219,7 +219,7 @@ func TestNewMuxKeepsTheGuiRoutesOffTheProxy(t *testing.T) {
 	})
 	mux := newMux(assets, api, aboutHandler, "/nonexistent/td", t.TempDir())
 
-	for _, path := range []string{"/v1/issues", "/health", "/gui/query?q=status+%3D+open", "/gui/about"} {
+	for _, path := range []string{"/v1/issues", "/health", "/gui/about"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		mux.ServeHTTP(httptest.NewRecorder(), req)
 	}

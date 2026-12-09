@@ -14,8 +14,8 @@ It ships as **one binary**: a Go server with the React single-page app embedded
 in it. The server does not implement an issue tracker. It finds or starts td's
 own `td serve` HTTP API and reverse-proxies to it, so the browser is really
 talking to td, and every write passes through td's migrations, action log and
-review policy. Two reads and one write run td's CLI instead, because td serve
-has no route for what they do; they are named and fenced below.
+review policy. One write runs td's CLI instead, because td serve has no route
+for what it does; it is named and fenced below.
 
 Two things this implies, and they explain most of the design:
 
@@ -23,11 +23,11 @@ Two things this implies, and they explain most of the design:
   transitions, review attribution rules and error wording all come from td over
   the wire; the frontend renders the answer instead of predicting it.
 - td-gui is a **client of a CLI tool it does not control**. Where td's interface
-  is awkward (no query endpoint, no status endpoint, token only as a flag), the
+  is awkward (no status endpoint, token only as a flag), the
   workaround is documented and fenced in rather than hidden. See the
   "deliberately" sections below.
 
-Runtime requirements: `td` v0.66.0 or newer on `PATH` (the minimum is pinned as
+Runtime requirements: `td` v0.70.0 or newer on `PATH` (the minimum is pinned as
 `minTdVersion` in `cmd/td-gui/main.go` and checked at startup), plus a project
 someone has already run `td init` in. td-gui refuses rather than initialising
 one.
@@ -44,7 +44,6 @@ browser
      -> OriginGuard             rejects a foreign Origin/Referer
         -> mux
            /v1/, /health  -> reverse proxy -> td serve   (token injected here)
-           /gui/query     -> `td query` subprocess       (exception, read)
            /gui/status    -> `td unstart`/`td update`    (exception, write)
            /gui/about     -> this process's own versions and paths
            /              -> embedded SPA, index.html fallback for client routes
@@ -75,7 +74,6 @@ clients through, since those could run the td CLI anyway.
 | `internal/tdbin` | Locating the td binary and parsing/comparing `td --version` |
 | `internal/backend` | `.todos/serve-port` discovery, probing an existing instance for reuse, spawning and supervising our own |
 | `internal/proxy` | Reverse proxy with token injection and SSE-safe flushing, `Switch` for restarts, `OriginGuard` |
-| `internal/tdquery` | `GET /gui/query`, a read that shells out instead of proxying |
 | `internal/tdstatus` | `POST /gui/status`, the one write that shells out, for the three status jumps td serve cannot express |
 | `internal/about` | `GET /gui/about`, td-gui's own versions, paths and backend state |
 | `internal/web` | `go:embed` of the Vite bundle and the SPA fallback handler |
@@ -136,41 +134,19 @@ These are load-bearing; changing them changes what td-gui is.
   three jumps td reports no transition for go through `/gui/status`; see
   below.
 
-### Two routes run `td` instead of proxying — deliberately
+### One route runs `td` instead of proxying, deliberately
 
-Both are under `/gui/`, both shell out, and both leave when td serve grows the
-endpoint they stand in for. One reads, one writes.
+It is under `/gui/`, it shells out, and it leaves when td serve grows the
+endpoint it stands in for.
 
-#### `/gui/query` — the read
+TDQ queries used to be the second such route (`/gui/query`, running
+`td query`). td v0.70.0 added `GET /v1/issues?q=<tdq>`, which answers in the
+list's own issue shape and phrases a parse error as a `validation_error` on
+`q`, so the list now sends queries through the proxy like everything else.
+Note that td reads an empty `q` as no filter (the open-only list), not as a
+TDQ that matches everything; `test/contract` pins that.
 
-`internal/tdquery` answers `GET /gui/query?q=<tdq>` by running `td query` as a
-subprocess, rather than going through `td serve`.
-
-This is td's interface, not our choice: `td serve` v0.57.0 exposes no query
-route at all. `/v1/query` is a 404, and `/v1/issues` ignores an unknown `q`,
-`query`, `tdq` or `filter` parameter rather than rejecting it, so a TDQ
-expression sent there silently returns the full, unfiltered list. TDQ lives in
-the CLI.
-
-The invariant above holds literally: no database is opened, no `td init` is
-run, and every write still goes through `td serve`. A query is a read through
-td's own binary, which owns the grammar and phrases the failure. It is still a
-departure from the spirit of the rule, so it is fenced in:
-
-- The route is `/gui/`, never `/v1/`. That prefix is td's API, proxied
-  wholesale; `/gui/` says honestly which half of the surface a caller is on,
-  and marks exactly what gets deleted.
-- The handler returns ids, not issues. `td query -o json` is a lossy subset of
-  the API's issue shape, and the frontend joins the ids against the index it
-  already holds rather than carrying a second issue shape.
-- The query reaches td as one argv element behind a `--`, with no shell. The
-  separator is load-bearing: without it td's flag parser claims a query of
-  `--help` and prints its help text on stdout with exit 0.
-
-When td serve grows a query endpoint (td-894042 upstream), switch to it and
-delete `internal/tdquery`, the route in `newMux`, and this section.
-
-#### `/gui/status` — the write
+#### `/gui/status`: the write
 
 `internal/tdstatus` answers `POST /gui/status` by running `td unstart` or
 `td update --status` as a subprocess. It is the only write in td-gui that does
@@ -191,7 +167,7 @@ Everything else still goes through td's transition endpoints, and the edit
 form picks between the two by reading `available_transitions` — never from a
 status graph of its own.
 
-The fencing mirrors `tdquery`'s, plus what a write needs:
+The fencing:
 
 - The route is `/gui/`, never `/v1/`, and it requires POST.
 - The status is validated against td's five before anything spawns. That is
@@ -199,8 +175,9 @@ The fencing mirrors `tdquery`'s, plus what a write needs:
   prediction of td's answer: which jumps are legal stays td's to refuse, in
   td's own words. The five combinations td rejects are offered by the UI and
   refused by td, not greyed out from a table here.
-- The id reaches td as one argv element behind a `--`, with no shell, for the
-  reason `tdquery` documents.
+- The id reaches td as one argv element behind a `--`, with no shell. The
+  separator is load-bearing: without it td's flag parser claims a leading-dash
+  argument as its own, and an id of `--help` prints the help text with exit 0.
 - `td unstart` is preferred when the target is `open` because it is the only
   command that records the move (`Reverted to open` in the session log) — but
   it reverts from `in_progress` alone, so a refusal falls back to
@@ -215,8 +192,8 @@ The fencing mirrors `tdquery`'s, plus what a write needs:
 that matrix is td's to change: `td update --status` enforces its own rules,
 wider than `available_transitions` but not by much.
 
-Nothing else follows these two out of the proxy. When td serve grows a status
-or unstart endpoint (`td-2b4bc9` proposes it upstream), switch to it and
+Nothing else follows it out of the proxy. When td serve grows a status or
+unstart endpoint, switch to it and
 delete `internal/tdstatus`, the route in `newMux`, the override branch in
 `statusChange.ts`, and this section.
 
@@ -227,12 +204,11 @@ project directory, td-gui and td versions, the located td binary, Go and
 platform, source and license, plus the live backend URL and whether we started
 it.
 
-It shares the prefix with those two and nothing else. It runs no
+It shares the prefix with `/gui/status` and nothing else. It runs no
 subprocess, opens no database and reads nothing of td's — every value is
 either a constant or something `run()` already resolved at startup and used to
-print to stderr. The routes have opposite lifetimes: `/gui/query` and
-`/gui/status` are scaffolding to delete, `/gui/about` is permanent, because
-td will never have
+print to stderr. The routes have opposite lifetimes: `/gui/status` is
+scaffolding to delete, `/gui/about` is permanent, because td will never have
 an opinion about td-gui's own build version. That is also why it cannot live
 under `/v1/`.
 
@@ -289,7 +265,7 @@ main that way.
 **A green `make test` can be misleading.** `test/contract` drives a real `td`
 binary and skips itself when `td` is not on PATH — `go test ./...` still
 prints `ok` for the package. The contract is only actually verified with `td`
-v0.66.0+ installed; check for `--- SKIP` before trusting a green run.
+v0.70.0+ installed; check for `--- SKIP` before trusting a green run.
 
 Frontend commands run from `web/`. Bare `npm test` watches in an interactive
 terminal (it runs once and exits without a TTY), so prefer the explicit

@@ -7,13 +7,11 @@
 // change goes through td's own transition endpoints, as it did before this
 // package existed.
 //
-// This is the second route to leave the proxy and the only one that writes.
-// The architecture invariant it bends is the one internal/tdquery bends, with
-// the same limits: no database is opened, no `td init` is run, and td's own
+// This is the only route to leave the proxy. The architecture invariant it
+// bends has limits: no database is opened, no `td init` is run, and td's own
 // binary owns the rules and phrases the refusal. It stays restricted to the
 // jumps td serve cannot express, and it disappears the day td serve grows a
-// status or unstart endpoint (see td-2b4bc9). Nothing else should follow it
-// out of the proxy.
+// status or unstart endpoint. Nothing else should follow it out of the proxy.
 package tdstatus
 
 import (
@@ -27,10 +25,9 @@ import (
 	"time"
 )
 
-// runTimeout bounds one status change, in the spirit of tdquery's: a td that
-// hangs on a locked database must not hold the request open, because nothing
-// downstream would ever release it — the server's WriteTimeout is 0 so SSE
-// can stream.
+// runTimeout bounds one status change. A td that hangs on a locked database
+// must not hold the request open, because nothing downstream would ever
+// release it: the server's WriteTimeout is 0 so SSE can stream.
 const runTimeout = 10 * time.Second
 
 // statuses is td's set. The value reaches td's argv as the argument of
@@ -166,8 +163,7 @@ func (h *handler) run(ctx context.Context, c change) (stdout, stderr string, err
 
 // exec runs one td command to completion.
 //
-// The id goes last, behind a --, for the reason tdquery documents: without
-// the separator td's flag parser claims a leading-dash argument as its own.
+// The id goes last, behind a --: without the separator td's flag parser claims a leading-dash argument as its own.
 func (h *handler) exec(ctx context.Context, args ...string) (stdout, stderr string, err error) {
 	var out, errOut strings.Builder
 	cmd := exec.CommandContext(ctx, h.td, args...)
