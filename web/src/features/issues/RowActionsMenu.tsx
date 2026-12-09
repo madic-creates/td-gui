@@ -114,7 +114,11 @@ export default function RowActionsMenu({ issue, isAnchor, onClose }: Props) {
                 tabIndex={-1}
                 disabled={flow.busy}
                 onClick={() => flow.choose(action)}
-                className={`block w-full px-3 py-1.5 text-left hover:bg-surface-inset focus:bg-surface-inset focus:outline-none disabled:opacity-40 ${tone[action] ?? 'text-ink'}`}
+                // The pointer moves focus, as in a native menu, and only focus
+                // is highlighted: one lit item, wherever the keyboard or the
+                // mouse last put it.
+                onMouseMove={e => { if (document.activeElement !== e.currentTarget) e.currentTarget.focus() }}
+                className={`block w-full px-3 py-1.5 text-left hover:bg-transparent focus:bg-surface-inset focus:outline-none disabled:opacity-40 ${tone[action] ?? 'text-ink'}`}
               >
                 {transitionLabels[action] ?? action}
               </button>

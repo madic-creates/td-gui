@@ -137,6 +137,21 @@ describe('IssueRows actions menu', () => {
     expect(screen.getByRole('menuitem', { name: 'Block' })).toHaveFocus()
   })
 
+  // One highlight, not two: the item under the pointer takes focus, so the
+  // first item does not stay lit beside the one being pointed at.
+  it('moves focus to the item under the pointer', async () => {
+    renderRows([startable])
+
+    await userEvent.click(toggle())
+    expect(screen.getByRole('menuitem', { name: 'Start' })).toHaveFocus()
+    await userEvent.hover(screen.getByRole('menuitem', { name: 'Block' }))
+
+    expect(screen.getByRole('menuitem', { name: 'Block' })).toHaveFocus()
+    // And the arrow keys carry on from there.
+    await userEvent.keyboard('{ArrowUp}')
+    expect(screen.getByRole('menuitem', { name: 'Start' })).toHaveFocus()
+  })
+
   it('closes on Escape and gives focus back to the toggle', async () => {
     renderRows([startable])
 
